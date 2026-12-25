@@ -5,12 +5,14 @@ Checks:
   1. SHA-256 and byte-size integrity of all data/*.gz files against data/manifest.json
   2. Exact original solve.cpp lineage MD5 (shared fam03) and problem metadata
   3. All 512/512 complete archive runs (4 shards x 128, 8 cases x 64, 32 ppc=16 / 32 ppc=32)
-  4. Conservation residuals (Gauss, divB, Etot sum identity, dEtot, dP) and exact dx / ppc scaling
-  5. Exact analytic plasma diagnostics (lobe Bx/B0, beta_e,lobe inflation, dx/lambda_De,
+  4. Conservation residuals (Gauss, divB, Etot sum identity, dEtot, dP mean vs single-run max),
+     10 Omega_ci^-1 time-unit check, and exact dx / ppc scaling
+  5. Archive and control-run reconnection extent (net flux_range growth, avg rate, pre-stay dEb fraction)
+  6. Exact analytic plasma diagnostics (lobe Bx/B0, beta_e,lobe inflation, dx/lambda_De,
      Gaussian-u relativistic pressure & kinetic energy deficit, boost-Jacobian current dilution)
-  6. O(dt) deterministic transient energy stagger across nx=128/192/256 (case 5/6/7)
-  7. Paired opposite-thermal bulk(t=0 -> t=1) jump, NGP tail inflation, aliased JdotE
-  8. All 35 controlled patched/diagnostic runs in data/controls.json.gz:
+  7. O(dt) deterministic transient energy stagger across nx=128/192/256 (case 5/6/7)
+  8. Paired opposite-thermal bulk(t=0 -> t=1) jump, NGP tail inflation, aliased JdotE
+  9. All 35 controlled patched/diagnostic runs in data/controls.json.gz:
        - Exact archive compatibility (compat_c0_orig vs results_0 case 0 rep 0)
        - Exact midpoint Boris work identity (<= 5e-20)
        - Bug-fix ablation (fix_mj, fix_jrel, fix_jpert, fix_e1, pert_mode=1, unpair),
@@ -192,6 +194,61 @@ def main():
     if not (1.9 < s_py015 < 2.4 and 1.9 < s_py030 < 2.4):
         fail(f"max|dPy| slope mismatch: {s_py015}, {s_py030}")
 
+    # Archive time-unit check (t_end in omega_pi^-1; Omega_ci = B0 => both equal 10 Omega_ci^-1)
+    t_ci_vals = [r["B0"] * r["series"][-1]["t"] for v in cases.values() for r in v]
+    if min(t_ci_vals) < 9.99 or max(t_ci_vals) > 10.01:
+        fail(f"archive t_end * Omega_ci unexpected: [{min(t_ci_vals)}, {max(t_ci_vals)}]")
+
+    # Momentum drift: 32-seed mean vs true single-run max
+    def run_dP_stats(r):
+        p0 = r["series"][0]["P"]
+        et0 = r["series"][0]["Etot"]
+        mx_z = max(abs(s["P"][2] - p0[2]) for s in r["series"]) / et0
+        mx_c = max(max(abs(s["P"][i] - p0[i]) for i in range(3)) for s in r["series"]) / et0
+        mx_v = max(math.sqrt(sum((s["P"][i] - p0[i]) ** 2 for i in range(3))) for s in r["series"]) / et0
+        return mx_z, mx_c, mx_v
+
+    c0_16_dp = [run_dP_stats(r) for r in cases[(0, 16)]]
+    c7_32_dp = [run_dP_stats(r) for r in cases[(7, 32)]]
+    c0_16_mean_z = statistics.mean(x[0] for x in c0_16_dp)
+    c0_16_mean_c = statistics.mean(x[1] for x in c0_16_dp)
+    c0_16_mean_v = statistics.mean(x[2] for x in c0_16_dp)
+    c7_32_mean_z = statistics.mean(x[0] for x in c7_32_dp)
+    c7_32_max_c = max(x[1] for x in c7_32_dp)
+    c7_32_max_v = max(x[2] for x in c7_32_dp)
+    all_dp = [run_dP_stats(r) for v in cases.values() for r in v]
+    max_single_dp_c = max(x[1] for x in all_dp)
+    max_single_dp_v = max(x[2] for x in all_dp)
+    if not (6.1e-4 < c0_16_mean_z < 6.3e-4 and 9.0e-4 < max_single_dp_c < 9.2e-4 and 9.2e-4 < max_single_dp_v < 9.4e-4):
+        fail(f"momentum bound check failed: mean_z={c0_16_mean_z}, max_c={max_single_dp_c}, max_v={max_single_dp_v}")
+
+    # Archive reconnection extent (flux_range growth, avg rate, pre-stay dEb fraction)
+    arch_dflux_b0 = []
+    arch_rates = []
+    arch_pre_fracs = []
+    for cid in range(8):
+        B0 = 0.15 if cid < 4 else 0.30
+        for ppc in (16, 32):
+            rs = cases[(cid, ppc)]
+            m_fr = [statistics.mean(r["series"][k]["flux_range"] for r in rs) for k in range(33)]
+            m_eb = [statistics.mean(r["series"][k]["Eb"] for r in rs) for k in range(33)]
+            m_t = [statistics.mean(r["series"][k]["t"] for r in rs) for k in range(33)]
+            df_b0 = (m_fr[-1] - m_fr[0]) / B0
+            rate = (m_fr[-1] - m_fr[0]) / (B0 * B0 * m_t[-1])
+            sk = next((k for k in range(33) if all(m_fr[j] > m_fr[0] for j in range(k, 33))), None)
+            if sk is None:
+                fail(f"archive case {cid} ppc {ppc} mean flux_range never stays above initial")
+            pre_frac = (m_eb[sk] - m_eb[0]) / (m_eb[-1] - m_eb[0])
+            arch_dflux_b0.append(df_b0)
+            arch_rates.append(rate)
+            arch_pre_fracs.append(pre_frac)
+    if not (0.018 < min(arch_dflux_b0) < 0.020 and 0.030 < max(arch_dflux_b0) < 0.033):
+        fail(f"archive net flux growth range unexpected: [{min(arch_dflux_b0)}, {max(arch_dflux_b0)}]")
+    if not (0.0018 < min(arch_rates) < 0.0020 and 0.0030 < max(arch_rates) < 0.0033):
+        fail(f"archive avg reconnection rate range unexpected: [{min(arch_rates)}, {max(arch_rates)}]")
+    if min(arch_pre_fracs) <= 0.50:
+        fail(f"expected >50% pre-reconnection dEb across all archive means, got min={min(arch_pre_fracs)}")
+
     # Deterministic O(dt) transient at k=3 (t=3.13) for B0=0.30, nx=128/192/256, ppc=32
     d3_c5 = statistics.mean(r["series"][3]["Etot"] - r["series"][0]["Etot"] for r in cases[(5, 32)])
     d3_c6 = statistics.mean(r["series"][3]["Etot"] - r["series"][0]["Etot"] for r in cases[(6, 32)])
@@ -340,6 +397,31 @@ def main():
     if not (z128[0]["R_id_rms"] > z128[2]["R_id_rms"] > rid_lobe_128):
         fail("ppc=128 R_id sheet > lobe > lobe-T noise floor check failed")
 
+    # Control-run reconnection extent (net flux growth, avg rate, pre-stay dEb fraction)
+    def run_rec_stats(name):
+        d = runs[name]
+        B0 = d["cfg"]["B0"]
+        ser = d["series"]
+        fr0 = ser[0]["flux_range"]
+        df_b0 = (ser[-1]["flux_range"] - fr0) / B0
+        t_end = ser[-1]["t"]
+        t_ci = B0 * t_end
+        rate = (ser[-1]["flux_range"] - fr0) / (B0 * B0 * t_end)
+        sk = next((k for k in range(len(ser)) if all(ser[j]["flux_range"] > fr0 for j in range(k, len(ser)))), None)
+        pre_frac = ((ser[sk]["Eb"] - ser[0]["Eb"]) / (ser[-1]["Eb"] - ser[0]["Eb"])) if sk is not None else float("nan")
+        return df_b0, rate, t_ci, sk, pre_frac
+
+    rec_128 = run_rec_stats("b030_all_ppc128")
+    rec_32 = run_rec_stats("b030_all_ppc32")
+    rec_ly16 = run_rec_stats("b030_ly16_all")
+    rec_b050 = run_rec_stats("b050_all_ppc32")
+    if not (0.020 < rec_128[0] < 0.023 and 0.0020 < rec_128[1] < 0.0023 and rec_128[4] > 0.80):
+        fail(f"b030_all_ppc128 reconnection stats unexpected: {rec_128}")
+    if not (0.085 < rec_ly16[0] < 0.091 and 0.0085 < rec_ly16[1] < 0.0091 and 0.44 < rec_ly16[4] < 0.49):
+        fail(f"b030_ly16_all reconnection stats unexpected: {rec_ly16}")
+    if not (0.005 < rec_b050[0] < 0.007 and rec_b050[4] > 0.85):
+        fail(f"b050_all_ppc32 reconnection stats unexpected: {rec_b050}")
+
     # Emit deterministic summary
     print("PC-5935 VERIFICATION SUMMARY")
     print(f"archive_runs={total_runs} archive_snaps={total_snaps} solve_md5={solve_md5}")
@@ -376,6 +458,10 @@ def main():
     print(f"closure_ly16_R_id: t0=[{ridly16_0s}] end=[{ridly16_s}]")
     print(f"unif_noise_b010: R_id(32->64->128)={rid_unif_32:.3f}->{rid_unif_64:.3f}->{rid_unif_128:.3f} R_el(128)={rel_unif_128:.3f} qneut(128)={qn_unif_128:.3f} sqrtQ_e(32->64->128)={qe_unif_32:.3f}->{qe_unif_64:.3f}->{qe_unif_128:.3f} sqrtQ_i(64->128)={qi_unif_64:.3f}->{qi_unif_128:.3f}")
     print(f"unif_noise_b0248: R_id(32->64->128)={rid_lobe_32:.3f}->{rid_lobe_64:.3f}->{rid_lobe_128:.3f} R_el(128)={rel_lobe_128:.3f} qneut(128)={qn_lobe_128:.3f} sqrtQ_e(128)={qe_lobe_128:.3f} sqrtQ_i(128)={qi_lobe_128:.3f}")
+    print(f"archive_time_units: t_end_Omegaci=[{min(t_ci_vals):.2f}, {max(t_ci_vals):.2f}] (66.67/33.33 omega_pi^-1)")
+    print(f"archive_dP_over_Et0: c0_ppc16_mean_z={c0_16_mean_z:.3e} c0_ppc16_mean_comp={c0_16_mean_c:.3e} c0_ppc16_mean_vec={c0_16_mean_v:.3e} global_max_single_comp={max_single_dp_c:.3e} global_max_single_vec={max_single_dp_v:.3e} c7_ppc32_mean_z={c7_32_mean_z:.3e} c7_ppc32_max_comp={c7_32_max_c:.3e} c7_ppc32_max_vec={c7_32_max_v:.3e}")
+    print(f"archive_reconnection: dflux_B0di=[{min(arch_dflux_b0):.5f}, {max(arch_dflux_b0):.5f}] avg_rate_vAB0=[{min(arch_rates):.5f}, {max(arch_rates):.5f}] pre_stay_dEb_frac=[{min(arch_pre_fracs):.4f}, {max(arch_pre_fracs):.4f}]")
+    print(f"ctrl_reconnection: ppc128={rec_128[0]:.5f} B0di (rate={rec_128[1]:.5f}, pre={rec_128[4]:.4f}) ppc32={rec_32[0]:.5f} B0di (rate={rec_32[1]:.5f}) ly16={rec_ly16[0]:.5f} B0di (rate={rec_ly16[1]:.5f}, pre={rec_ly16[4]:.4f}) b050={rec_b050[0]:.5f} B0di (rate={rec_b050[1]:.5f}, pre={rec_b050[4]:.4f})")
     verdict = {
         "problem": "PC-005935",
         "verdict": "PASS",

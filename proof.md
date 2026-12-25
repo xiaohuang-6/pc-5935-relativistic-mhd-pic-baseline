@@ -10,7 +10,8 @@ The archived code `data/solve.cpp.gz` (`md5 = 09cf10e29988011193c770e57b33f8a9`,
 - **Operates in a non-relativistic-ion, mildly/trans-relativistic-electron regime, not a Poynting-dominated ($\sigma_i \gg 1$) relativistic reconnection regime:**
   - `case 0..3`: $B_0 = 0.15$, $\sigma_i = B_0^2 = 0.0225$, $\sigma_e = (m_i/m_e) B_0^2 = 0.5625$, $\sigma_{\mathrm{tot}} = 0.02163$, $\omega_{pe}/\Omega_{ce} = 1.333$, $T_{e,\mathrm{sh}}/m_e c^2 = 0.0516$.
   - `case 4..7`: $B_0 = 0.30$, $\sigma_i = 0.0900$, $\sigma_e = 2.250$, $\sigma_{\mathrm{tot}} = 0.08654$, $\omega_{pe}/\Omega_{ce} = 0.667$, $T_{e,\mathrm{sh}}/m_e c^2 = 0.2063$.
-- **Covers a small domain and short duration:** $L_x \times L_y = 10 \times 5\,d_i$, $m_i/m_e = 25$, $\beta = 0.10$, $T_i/T_e = 1$, guide field $B_g = 0$, evolved to $t_{\mathrm{end}} = L_x / B_0 = 66.67\,\Omega_{ci}^{-1}$ ($B_0 = 0.15$) or $33.33\,\Omega_{ci}^{-1}$ ($B_0 = 0.30$) — roughly one nominal Alfvén transit time.
+- **Covers a small domain and short duration:** $L_x \times L_y = 10 \times 5\,d_i$, $m_i/m_e = 25$, $\beta = 0.10$, $T_i/T_e = 1$, guide field $B_g = 0$, evolved to $t_{\mathrm{end}} = L_x / B_0 = 66.67\,\omega_{pi}^{-1}$ ($B_0 = 0.15$) or $33.33\,\omega_{pi}^{-1}$ ($B_0 = 0.30$). Since $c = \epsilon_0 = \mu_0 = m_i = q_i = n_{\mathrm{up}} = 1$ gives $\omega_{pi} = 1$, $d_i = 1$, and $\Omega_{ci} = q_i B_0 / m_i = B_0$, **both end times equal $10\,\Omega_{ci}^{-1}$** (10 inverse ion cyclotron times, roughly one nominal Alfvén transit time $L_x / v_A$ with $v_A = B_0$).
+- **Does not reach developed reconnection:** net reconnected flux grows by only `0.019–0.032 B0 d_i` in the archive (average rate `0.0019–0.0032 vA B0`, vs $\sim 0.1\,v_A B_0$ for fast reconnection), `0.021 B0 d_i` in `b030_all_ppc128`, and `0.088 B0 d_i` (rate `0.0088 vA B0`) in `b030_ly16_all`, with `59.1%–94.5%` of archive magnetic energy loss $-\Delta E_b$ occurring before `flux_range` first stays above its initial value (Section 2.3). Consequently, the $L_y = 5$ energy ratios and end-state closure residuals mainly measure **relaxation of the initial state** rather than developed reconnection.
 
 Accordingly, **full PC-005935 remains open**. This submission reports a **partial result**: a complete forensic audit of the 512-run kinetic archive, exact repairs of its initialization and diagnostic bugs, and a 35-run controlled baseline (28 initial runs plus 7 revision-1 ablation and noise-floor controls) quantifying conservation errors, refinement scaling, and zone-split MHD-PIC closure residuals (ideal-MHD Ohm's law, electron non-ideal field, quasi-neutrality, and Swisdak agyrotropy) relative to PIC shot-noise floors.
 
@@ -39,9 +40,9 @@ Only `case 6` (sheet) and `case 7` ($B_0 = 0.30$, $256\times 128$) resolve $\lam
 
 ### 2.2 Conservation Residuals & Scaling (Ensemble Means, 32 Realizations Each)
 
-Across all 512 runs: $\max(\text{gauss}) = 3.496\times 10^{-18}$, $\max(\mathrm{div}\,B) = 2.258\times 10^{-17}$, $\max|E_{\mathrm{tot}} - (E_b + E_e + E_i + E_{e,p})| = 1.887\times 10^{-10}$, and $\max|\Delta E_{\mathrm{tot}}/E_{\mathrm{tot},0}| = 6.462\times 10^{-3}$.
+Across all 512 runs: $\max(\text{gauss}) = 3.496\times 10^{-18}$, $\max(\mathrm{div}\,B) = 2.258\times 10^{-17}$, $\max|E_{\mathrm{tot}} - (E_b + E_e + E_i + E_{e,p})| = 1.887\times 10^{-10}$, $\max|\Delta E_{\mathrm{tot}}/E_{\mathrm{tot},0}| = 6.462\times 10^{-3}$, and the single-run maximum momentum drift is $\max|\Delta P_z|/(E_{\mathrm{tot},0}/c) = 9.114\times 10^{-4}$ ($\max|\Delta\mathbf{P}|/(E_{\mathrm{tot},0}/c) = 9.258\times 10^{-4}$), both in `case 0, ppc=16, seed_pair=0` (`k=30, t=62.51 omega_pi^-1`).
 
-| Case | $B_0$ | `ppc` | $\Delta E_{\mathrm{tot}}$ | $\Delta E_{\mathrm{tot}}/(-\Delta E_b)$ | $\max|\Delta E_{\mathrm{tot}}|$ | $\Delta E_e$ | $\max|\Delta P_y|$ | $\max|\Delta P_z|$ | $\Delta E_i/\Delta E_{e,p}$ |
+| Case | $B_0$ | `ppc` | $\Delta E_{\mathrm{tot}}$ | $\Delta E_{\mathrm{tot}}/(-\Delta E_b)$ | $\max|\Delta E_{\mathrm{tot}}|$ | $\Delta E_e$ | $\overline{\max|\Delta P_y|}$ | $\overline{\max|\Delta P_z|}$ | $\Delta E_i/\Delta E_{e,p}$ |
 |---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | 0 | 0.15 | 16 | $+9.850\times 10^{-5}$ | 0.2997 | $9.850\times 10^{-5}$ | $5.263\times 10^{-5}$ | $6.811\times 10^{-6}$ | $1.039\times 10^{-5}$ | 1.115 |
 | 0 | 0.15 | 32 | $+4.946\times 10^{-5}$ | 0.1530 | $4.946\times 10^{-5}$ | $2.669\times 10^{-5}$ | $4.876\times 10^{-6}$ | $6.638\times 10^{-6}$ | 1.155 |
@@ -62,7 +63,7 @@ Across all 512 runs: $\max(\text{gauss}) = 3.496\times 10^{-18}$, $\max(\mathrm{
 
 Key archive scalings:
 - **Secular self-heating $\Delta E_{\mathrm{tot}}$:** scales as $\mathrm{ppc}^{-1}$ (ratios `1.96–2.04` in cases `0..5`) and $\Delta x^{2.194}$ (`R^2 = 0.9987`, `ppc=16`) / $\Delta x^{2.183}$ (`R^2 = 0.9986`, `ppc=32`) at $B_0 = 0.15$; steeper ($\Delta x^{2.84\text{--}3.12}$) at $B_0 = 0.30$ where $\Delta x/\lambda_{De}$ crosses unity. At coarse `case 0, ppc=16`, **30.0% of $-\Delta E_b$ is spurious numerical self-heating**!
-- **Momentum drift $\max|\Delta P|$:** scales as $\mathrm{ppc}^{-1/2}$ (ratios `1.32–1.63`) and $\Delta x^{2.07\text{--}2.25}$, staying $\le 6.2\times 10^{-4} E_{\mathrm{tot},0}/c$ at `case 0, ppc=16` and $\le 1.4\times 10^{-5} E_{\mathrm{tot},0}/c$ at `case 7, ppc=32`.
+- **Momentum drift $\max|\Delta P|$:** scales as $\mathrm{ppc}^{-1/2}$ (ratios `1.32–1.63`) and $\Delta x^{2.07\text{--}2.25}$. The values in the table above are **32-seed means** of each run's peak drift: at `case 0, ppc=16`, the 32-seed mean is `6.186e-4 Etot0/c` (`6.2e-4`) in $\max_t|\Delta P_z|$ (`6.220e-4` in max component, `6.609e-4` in vector norm $|\Delta\mathbf{P}|$), while at `case 7, ppc=32`, the 32-seed mean is `1.390e-5 Etot0/c` (`1.4e-5`) in $\max_t|\Delta P_z|$ (`1.632e-5` vector norm). Across individual runs, the **true single-run maximum** reaches **`9.114e-4 Etot0/c`** (`9.1e-4` in $|\Delta P_z|$ / max component; **`9.258e-4 Etot0/c`** in vector norm) at `case 0, ppc=16, seed_pair=0`, and `2.203e-5 Etot0/c` (component; `2.270e-5` vector norm) at `case 7, ppc=32`.
 - **Electrostatic field energy $E_e$:** scales as $\mathrm{ppc}^{-1}$ (`1.86–1.99`), proving it is dominated by thermal electrostatic fluctuation noise. At `case 4, ppc=16`, $\Delta E_e / (-\Delta E_b) = 0.121$, shifting $\Delta E_i/\Delta E_{e,p}$ from `1.571` (`case 7, ppc=32`) to `2.022`.
 - **Hidden first-order $O(\Delta t)$ transient error floor:** at snapshot $k = 3$ ($t = 3.13$, during initial wave/reconnection onset at $B_0 = 0.30$), $\Delta E_{\mathrm{tot}}$ is **independent of `ppc`** and strictly proportional to $\Delta t \propto \Delta x$:
   - `case 5` ($n_x=128$, `ppc=32`): $-4.308\times 10^{-6}$
@@ -70,6 +71,37 @@ Key archive scalings:
   - `case 7` ($n_x=256$, `ppc=32`): $-2.212\times 10^{-6}$ (`c6/c7 = 1.333`, exact $1.333$; `ppc16/32 = 0.9995`!)
   Terminal-time $\Delta E_{\mathrm{tot}}$ misses this dominant non-noise error at fine $\Delta x$ and high `ppc`.
 - **Spectra:** purely quasi-thermal in both `case 3` and `case 7` (only 2–4 log-energy bins above $E_{\mathrm{th}} = \max(6T_s, B_0^2/2)$ with $n > 10^{-5}$; no power-law tail).
+
+### 2.3 Reconnection Extent & Pre-Reconnection Relaxation (Stored `flux_range` Series)
+
+In every archive run, $t_{\mathrm{end}}\Omega_{ci} = 10.00$ (`66.67` or `33.33` $\omega_{pi}^{-1}$). Measuring net reconnected flux $\Delta\psi = \text{flux\_range}(t_{\mathrm{end}}) - \text{flux\_range}(0)$ from the 32-seed mean `flux_range` series and defining the time-averaged rate $R_{\mathrm{rec}} = \Delta\psi / (B_0 v_A t_{\mathrm{end}})$ with $v_A = B_0$ (in parentheses using relativistic $v_{A,\mathrm{rel}} = B_0/\sqrt{1+B_0^2}$), **none of the archive or $L_y = 5$ runs reaches developed reconnection**:
+
+| Case | $B_0$ | `ppc` | $\Delta\psi/(B_0 d_i)$ | Avg rate $R_{\mathrm{rec}}/(v_A B_0)$ | Peak dip / $(B_0 d_i)$ | Stay-above $k$ ($t\,\omega_{pi}^{-1}$) | Pre-stay $\Delta E_b / \Delta E_{b,\mathrm{tot}}$ | Per-run mean pre-stay |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 0 | 0.15 | 16 | $+0.02986$ | 0.00299 (0.00302) | $-0.01576$ | 10 (20.84) | **59.1%** | 74.9% (32/32) |
+| 0 | 0.15 | 32 | $+0.02524$ | 0.00252 (0.00255) | $-0.01892$ | 12 (25.00) | **75.5%** | 80.3% (32/32) |
+| 1 | 0.15 | 16 | $+0.02122$ | 0.00212 (0.00215) | $-0.01633$ | 18 (37.50) | **87.7%** | 88.5% (31/32) |
+| 1 | 0.15 | 32 | $+0.01931$ | 0.00193 (0.00195) | $-0.01749$ | 18 (37.50) | **90.1%** | 92.9% (32/32) |
+| 2 | 0.15 | 16 | $+0.02088$ | 0.00209 (0.00211) | $-0.01588$ | 18 (37.50) | **88.8%** | 89.2% (32/32) |
+| 2 | 0.15 | 32 | $+0.01881$ | 0.00188 (0.00190) | $-0.01682$ | 18 (37.50) | **90.7%** | 91.1% (32/32) |
+| 3 | 0.15 | 16 | $+0.02032$ | 0.00203 (0.00205) | $-0.01829$ | 19 (39.58) | **86.7%** | 89.9% (32/32) |
+| 3 | 0.15 | 32 | $+0.02138$ | 0.00214 (0.00216) | $-0.01825$ | 19 (39.58) | **88.2%** | 89.6% (32/32) |
+| 4 | 0.30 | 16 | $+0.03154$ | 0.00315 (0.00329) | $-0.02186$ | 12 (12.50) | **69.3%** | 84.1% (32/32) |
+| 4 | 0.30 | 32 | $+0.02804$ | 0.00280 (0.00293) | $-0.02337$ | 17 (17.72) | **90.7%** | 85.2% (32/32) |
+| 5 | 0.30 | 16 | $+0.02392$ | 0.00239 (0.00250) | $-0.01860$ | 18 (18.75) | **91.0%** | 87.8% (32/32) |
+| 5 | 0.30 | 32 | $+0.02571$ | 0.00257 (0.00268) | $-0.02087$ | 19 (19.79) | **89.3%** | 90.4% (32/32) |
+| 6 | 0.30 | 16 | $+0.02533$ | 0.00253 (0.00264) | $-0.01967$ | 18 (18.75) | **94.5%** | 89.7% (32/32) |
+| 6 | 0.30 | 32 | $+0.02465$ | 0.00247 (0.00257) | $-0.02034$ | 19 (19.80) | **93.2%** | 92.7% (32/32) |
+| 7 | 0.30 | 16 | $+0.02212$ | 0.00221 (0.00231) | $-0.02147$ | 20 (20.84) | **88.8%** | 89.4% (32/32) |
+| 7 | 0.30 | 32 | $+0.02259$ | 0.00226 (0.00236) | $-0.02151$ | 20 (20.84) | **89.3%** | 90.8% (32/32) |
+
+Key control runs in `data/controls.json.gz` (all ending at $t_{\mathrm{end}} = 10.00\,\Omega_{ci}^{-1}$ except `b015_lx20_*` at $5.00\,\Omega_{ci}^{-1}$) show the same early-onset regime:
+- `b030_all_ppc128`: $\Delta\psi = +0.02128\,B_0 d_i$, avg rate `0.00213 vA B0` (`0.00222` with $v_{A,\mathrm{rel}}$; peak snapshot rate `0.0215`), and **83.5%** of $-\Delta E_b$ occurs before `k=16` ($t = 16.67\,\omega_{pi}^{-1} = 5.00\,\Omega_{ci}^{-1}$).
+- `b030_all_ppc32`: $\Delta\psi = +0.05755\,B_0 d_i$, avg rate `0.00575 vA B0` (`0.00601` with $v_{A,\mathrm{rel}}$; peak `0.0309`), no initial dip (`k=1`, `10.8%` pre-stay).
+- `b030_ly16_all` ($L_y = 15.94$, `ppc=32`): $\Delta\psi = +0.08793\,B_0 d_i$, avg rate `0.00879 vA B0` (`0.00918` with $v_{A,\mathrm{rel}}$; peak `0.0487`), and **46.2%** of $-\Delta E_b$ occurs before `k=11` ($t = 11.45\,\omega_{pi}^{-1} = 3.44\,\Omega_{ci}^{-1}$).
+- `b050_all_ppc32`: $\Delta\psi = +0.00592\,B_0 d_i$, avg rate `0.00059 vA B0` (`0.00066` with $v_{A,\mathrm{rel}}$), and **90.0%** of $-\Delta E_b$ occurs before `k=21` ($t = 13.12\,\omega_{pi}^{-1} = 6.56\,\Omega_{ci}^{-1}$).
+
+All average rates (`0.0006–0.0088 vA B0`, and archive means `0.0019–0.0032 vA B0`) are more than an order of magnitude below canonical fast reconnection ($\sim 0.1\,v_A B_0$; peak snapshot-to-snapshot archive-mean rates are `0.0135–0.0297 vA B0`). In every archive ensemble mean, **59.1%–94.5%** of the total magnetic energy loss occurs before `flux_range` first stays above its initial value (one run in `case 1, ppc=16` never stays above its initial value). Therefore, **the $L_y = 5$ energy ratios ($\Delta E_i/\Delta E_{e,p}$, `ki/ke`, $\Delta E_{\mathrm{tot}}/(-\Delta E_b)$) and end-state closure residuals mainly measure relaxation of the initial state rather than developed reconnection.** No longer, substantially reconnecting run is included in this baseline bundle.
 
 ---
 
@@ -92,7 +124,7 @@ Key archive scalings:
 
 ## 4. 35-Run Controlled Verification & MHD-PIC Closure Benchmark (`data/controls.json.gz`)
 
-All unit tests in `solve_fixed --mode unit` pass (`UNIT_BORIS` ratios `3.9937, 3.9984`, `max_dg = 2.12e-16`; `UNIT_EXB_OK` `0.05004` vs `0.05`; `UNIT_WORK` `2.71e-18` vs `6.55e-6`; `UNIT_MAXWELL` `1.08e-14`; `UNIT_MJ` $P_{\mathrm{MJ}}/T = 0.9964, 0.9971, 1.0019$; `UNIT_AGYRO` exact `0.19245008973`; `UNIT_JREL` `0.200000000000`). Compatibility run `compat_c0_orig` matches archive `results_0` case 0 rep 0 to `0.000e+00` at $t = 0$ and `1.30e-10` ($E_b$) / `2.00e-10` ($E_{\mathrm{tot}}$) at $t = 66.675$.
+All unit tests in `solve_fixed --mode unit` pass (`UNIT_BORIS` ratios `3.9937, 3.9984`, `max_dg = 2.12e-16`; `UNIT_EXB_OK` `0.05004` vs `0.05`; `UNIT_WORK` `2.71e-18` vs `6.55e-6`; `UNIT_MAXWELL` `1.08e-14`; `UNIT_MJ` $P_{\mathrm{MJ}}/T = 0.9964, 0.9971, 1.0019$; `UNIT_AGYRO` exact `0.19245008973`; `UNIT_JREL` `0.200000000000`). Compatibility run `compat_c0_orig` matches archive `results_0` case 0 rep 0 to `0.000e+00` at $t = 0$ and `1.30e-10` ($E_b$) / `2.00e-10` ($E_{\mathrm{tot}}$) at $t = 66.675\,\omega_{pi}^{-1}$ ($10.00\,\Omega_{ci}^{-1}$).
 
 ### 4.1 Key Ablation & Separation Results
 
@@ -113,7 +145,7 @@ All unit tests in `solve_fixed --mode unit` pass (`UNIT_BORIS` ratios `3.9937, 3
 | `b015_lx20_orig` ($L_x=20$) | $-0.1410$ | 0.9300 | $-4.046\times 10^{-4}$ | $-0.00503$ | 0.254 | 1.941 |
 | `b015_lx20_all` ($L_x=20$) | $+0.0015$ | 1.0333 | $-5.512\times 10^{-5}$ | $+0.00000$ | 0.265 | 1.966 |
 
-Note `ki/ke` sensitivity: after removing the artificial sheet collapse and wave launch in $B_0 = 0.30$, `ki/ke` swings wildly at low `ppc` (`-1.69` at `ppc=16`, `+5.50` at `ppc=32`) before settling at `1.47` (`ppc=64`) and `1.29` (`ppc=128`), confirming that $O(1/\mathrm{ppc})$ noise dominates weak-reconnection energy partitioning.
+Note `ki/ke` sensitivity and relaxation regime: after removing the artificial sheet collapse and wave launch in $B_0 = 0.30$, `ki/ke` swings wildly at low `ppc` (`-1.69` at `ppc=16`, `+5.50` at `ppc=32`) before settling at `1.47` (`ppc=64`) and `1.29` (`ppc=128`), confirming that $O(1/\mathrm{ppc})$ noise dominates weak-flux energy partitioning. Because these $L_y = 5$ runs reach only $\Delta\psi = 0.006\text{--}0.058\,B_0 d_i$ over $10\,\Omega_{ci}^{-1}$ (with `83.5%` of $-\Delta E_b$ before sustained flux growth in `b030_all_ppc128` and `90.0%` in `b050_all_ppc32`; Section 2.3), the $L_y = 5$ energy ratios mainly measure **relaxation of the initial state** rather than developed reconnection.
 
 ### 4.2 Zone-Split Relativistic MHD-PIC Closure Diagnostics ($t = 0$ and $t = t_{\mathrm{end}}$; sheet / patch-interface / lobe)
 
@@ -140,10 +172,10 @@ Additionally, the nominal `uniform=1, beta=0.10` runs are colder than the overla
 | `b030_ratio1_pair` ($m_i/m_e=1$) | 0.076/0.111/0.098 | 0.112/0.151/0.111 | 0.127/0.164/0.165 | 0.129/0.173/0.165 | 0.128/0.164/0.166 |
 | `b030_ratio100` ($m_i/m_e=100$) | 0.141/0.124/0.105 | 0.167/0.261/0.241 | 0.135/0.147/0.149 | 0.114/0.122/0.121 | 0.131/0.170/0.173 |
 
-Crucial closure takeaway for future MHD-PIC coupling design:
+Crucial closure takeaway for future MHD-PIC coupling design (all end-state residuals below come from runs that reach only $\Delta\psi = 0.021\,B_0 d_i$ in `b030_all_ppc128` and $0.088\,B_0 d_i$ in `b030_ly16_all`, so they mainly measure **relaxation of the initial state and finite-`ppc` noise, not developed reconnection**):
 1. **Uniform shot noise scales strictly as $\mathrm{ppc}^{-1/2}$** across all five diagnostics: at nominal `beta=0.10`, `R_id` falls `0.043 -> 0.031 -> 0.021` (`ppc = 32 -> 64 -> 128`) and `sqrtQ_e` falls `0.126 -> 0.087 -> 0.064`; at the warmer $L_y = 5$ lobe temperature (`beta=0.247753`), `R_id` is **1.72× higher** (`0.072 -> 0.053 -> 0.036`) and `R_el` reaches **`0.101`** at `ppc = 128` (vs `0.061` at `beta=0.10`). At `ppc = 16–32` (the archive values), **most of the raw closure signal is PIC shot noise**!
 2. **Ideal-MHD breakdown $R_{\mathrm{id}}$ shows only modest growth above its $t = 0$ equilibrium value:** in `b030_all_ppc128`, $R_{\mathrm{id}}$ starts at `0.066 / 0.061 / 0.019` (sheet / interface / lobe) from the initial Harris ion-diamagnetic drift (`v_f x B` with `E = 0`; for $m_i/m_e = 1$ in `b030_ratio1_pair`, $R_{\mathrm{id}}(t=0)$ drops to `0.007 / 0.013 / 0.005`) and ends at `0.085 / 0.070 / 0.055`, giving net growth **`+0.019 / +0.009 / +0.036`**. Compared against the lobe-temperature `beta=0.247753, ppc=128` uniform floor of **`0.036`** (not the colder `0.021` nominal `beta=0.10` floor), the emergent growth in `b030_all_ppc128` does not cleanly separate from shot noise (and $R_{\mathrm{el}} = 0.097 / 0.118 / 0.098$ likewise sits near the `0.101` lobe-temperature floor). In the separated cold-lobe run `b030_ly16_all` (`ppc = 32`, $\beta_{e,\mathrm{lb}} = 0.0514$), $R_{\mathrm{id}}$ grows from `0.063 / 0.064 / 0.000` at $t = 0$ to `0.103 / 0.104 / 0.062` ($\Delta = +0.040 / +0.040 / +0.061$), comparable to or modestly above the cold `beta=0.10, ppc=32` floor of `0.043`.
-3. **Ion agyrotropy $\sqrt{Q_i}$ rises above noise at the interface and lobe** (`0.120–0.127` at `ppc = 128` vs `0.064` floor and `0.091` at $t=0$, $\Delta = +0.029 / +0.035$; `0.173` at the `Ly = 15.94` interface vs `0.129` lobe/uniform floor), whereas the sheet value drops slightly (`0.088 -> 0.084`). **Electron agyrotropy $\sqrt{Q_e}$ stays indistinguishable from the `ppc^{-1/2}` noise floor** (`0.059–0.066` vs `0.060` at `beta=0.247753` / `0.064` at `beta=0.10`) in this weak, short-duration 2D run (with $t = 0$ inflated by $\sim\sqrt{2}$ to `0.085–0.087` because opposite-sign pairs share identical positions and halve the independent sample count per cell).
+3. **Ion agyrotropy $\sqrt{Q_i}$ rises above noise at the interface and lobe** (`0.120–0.127` at `ppc = 128` vs `0.064` floor and `0.091` at $t=0$, $\Delta = +0.029 / +0.035$; `0.173` at the `Ly = 15.94` interface vs `0.129` lobe/uniform floor), whereas the sheet value drops slightly (`0.088 -> 0.084`). **Electron agyrotropy $\sqrt{Q_e}$ stays indistinguishable from the `ppc^{-1/2}` noise floor** (`0.059–0.066` vs `0.060` at `beta=0.247753` / `0.064` at `beta=0.10`) in this initial-state-relaxation 2D run (not developed reconnection; $t = 0$ is inflated by $\sim\sqrt{2}$ to `0.085–0.087` because opposite-sign pairs share identical positions and halve the independent sample count per cell).
 4. **Quasi-neutrality $|\rho|/n_i$ stays at the `ppc^{-1/2}` floor** (`0.067–0.077` at `ppc = 128` vs `0.074` lobe-$T$ / `0.069` nominal uniform floor, starting from `0.000` at $t = 0$), confirming that MHD charge neutrality is not violated at the scale of this patch.
 5. **High-`ppc` boundary averaging is mandatory:** passing raw cell-level PIC moments at `ppc = 16–32` into an MHD solver would inject $O(0.1\text{--}0.2)$ spurious non-ideal electric field, charge density, and pressure agyrotropy across the interface!
 

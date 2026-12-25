@@ -21,4 +21,8 @@ closure_ppc128_end: R_id=[0.085, 0.070, 0.055] (delta=[+0.019, +0.009, +0.036]) 
 closure_ly16_R_id: t0=[0.063, 0.064, 0.000] end=[0.103, 0.104, 0.062]
 unif_noise_b010: R_id(32->64->128)=0.043->0.031->0.021 R_el(128)=0.061 qneut(128)=0.069 sqrtQ_e(32->64->128)=0.126->0.087->0.064 sqrtQ_i(64->128)=0.090->0.064
 unif_noise_b0248: R_id(32->64->128)=0.072->0.053->0.036 R_el(128)=0.101 qneut(128)=0.074 sqrtQ_e(128)=0.060 sqrtQ_i(128)=0.064
+archive_time_units: t_end_Omegaci=[10.00, 10.00] (66.67/33.33 omega_pi^-1)
+archive_dP_over_Et0: c0_ppc16_mean_z=6.186e-04 c0_ppc16_mean_comp=6.220e-04 c0_ppc16_mean_vec=6.609e-04 global_max_single_comp=9.114e-04 global_max_single_vec=9.258e-04 c7_ppc32_mean_z=1.390e-05 c7_ppc32_max_comp=2.203e-05 c7_ppc32_max_vec=2.270e-05
+archive_reconnection: dflux_B0di=[0.01881, 0.03154] avg_rate_vAB0=[0.00188, 0.00315] pre_stay_dEb_frac=[0.5914, 0.9449]
+ctrl_reconnection: ppc128=0.02128 B0di (rate=0.00213, pre=0.8353) ppc32=0.05755 B0di (rate=0.00575) ly16=0.08793 B0di (rate=0.00879, pre=0.4621) b050=0.00592 B0di (rate=0.00059, pre=0.9000)
 {"archive_runs_verified": 512, "archive_snaps_verified": 16896, "controls_verified": 35, "max_archive_divB": 2.25760853e-17, "max_archive_gauss": 3.49644695e-18, "max_boris_work_err": 3.09365e-20, "problem": "PC-005935", "scope": "partial_result_audited_kinetic_baseline_no_mhd_coupling", "verdict": "PASS"}
