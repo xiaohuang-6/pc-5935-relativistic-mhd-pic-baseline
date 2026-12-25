@@ -2,10 +2,10 @@
   "compression": "gzip -9 -n",
   "files": {
     "controls.json.gz": {
-      "gz_bytes": 647607,
-      "gz_sha256": "f99c48b373f920f393813d4a8b8460c6ab22dfedb57969b170f1264fc5d19ef9",
-      "raw_bytes": 2273839,
-      "raw_sha256": "1227d65b03f1fa35d234c8c73dfd8cf973366da4d294b719a74b993e36944356"
+      "gz_bytes": 792232,
+      "gz_sha256": "70a7490d9e724d0aef2e97a1a9184abfa8f0125a883832538aa0bff78be9d1d6",
+      "raw_bytes": 2806266,
+      "raw_sha256": "6375bbc03fbabd2e4134ec65737abc8428286feb08199fab828ff56ed8ba791c"
     },
     "problem.json.gz": {
       "gz_bytes": 1189,
@@ -58,6 +58,6 @@
   },
   "problem_id": "PC-005935",
   "schema": "pc-data-manifest-v1",
-  "total_gz_bytes": 9800175,
-  "total_raw_bytes": 30972314
+  "total_gz_bytes": 9944800,
+  "total_raw_bytes": 31504741
 }

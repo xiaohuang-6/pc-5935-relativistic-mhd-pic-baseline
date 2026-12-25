@@ -10,13 +10,16 @@ Checks:
      Gaussian-u relativistic pressure & kinetic energy deficit, boost-Jacobian current dilution)
   6. O(dt) deterministic transient energy stagger across nx=128/192/256 (case 5/6/7)
   7. Paired opposite-thermal bulk(t=0 -> t=1) jump, NGP tail inflation, aliased JdotE
-  8. All 28 controlled patched/diagnostic runs in data/controls.json.gz:
+  8. All 35 controlled patched/diagnostic runs in data/controls.json.gz:
        - Exact archive compatibility (compat_c0_orig vs results_0 case 0 rep 0)
        - Exact midpoint Boris work identity (<= 5e-20)
-       - Bug-fix ablation (fix_mj, fix_jrel, fix_jpert, fix_e1, pert_mode=1, unpair)
+       - Bug-fix ablation (fix_mj, fix_jrel, fix_jpert, fix_e1, pert_mode=1, unpair),
+         including isolated B0=0.50 loading vs perturbation ablations
+       - Initial flux_range dip reduction across ppc=16/32/64/128, Ly=10/15.94, B0=0.50, Lx=20
        - dt-halving Richardson ratio verifying O(dt) stagger
        - Separated Ly=10, 15.94 sheets recovering nominal beta_e,lobe ~ 0.05
-       - Uniform noise floor vs reconnection closure residuals (R_id, R_el, qneut, sqrtQ_e/i)
+       - Uniform noise floors (beta=0.10 nominal and beta=0.247753 Ly=5 lobe-T) at ppc=32/64/128
+         vs reconnection closure residuals at t=0 and t=t_end (R_id, R_el, qneut, sqrtQ_e/i)
        - Mass-ratio (1, 25, 100), B0=0.50 transrelativistic, and Lx=20 pert blowup controls
 """
 import gzip
@@ -199,11 +202,11 @@ def main():
     if not (1.40 < r_56 < 1.55 and 1.28 < r_67 < 1.40 and abs(d3_c7_16 / d3_c7 - 1.0) < 0.02):
         fail(f"O(dt) transient scaling failed: c5={d3_c5}, c6={d3_c6}, c7={d3_c7}, c7_16={d3_c7_16}")
 
-    # Load and verify all 28 controlled verification runs
+    # Load and verify all 35 controlled verification runs
     ctrl = json.loads(raw["controls.json.gz"].decode("utf-8"))
     runs = ctrl.get("runs", {})
-    if len(runs) != 28:
-        fail(f"expected 28 controlled runs, got {len(runs)}")
+    if len(runs) != 35:
+        fail(f"expected 35 controlled runs, got {len(runs)}")
     max_work_err = max(d["max_work_err"] for d in runs.values())
     max_split_err = max(d["max_dgamma_split_err"] for d in runs.values())
     if max_work_err > 5e-20 or max_split_err > 5e-20:
@@ -232,6 +235,40 @@ def main():
     jz_b050_orig = runs["b050_orig_ppc32"]["series"][0]["jz_proj"]
     if not (jz_b030_orig < 0.96 and abs(jz_b030_mj - 1.0) < 0.01 and jz_b050_orig < 0.92):
         fail(f"jz_proj dilution/fix check failed: {jz_b030_orig}, {jz_b030_mj}, {jz_b050_orig}")
+
+    # B0=0.50 isolated ablation (same seed rep=1, dt=0.01640625, ppc=32)
+    def run_deb(name):
+        ser = runs[name]["series"]
+        return ser[-1]["Eb"] - ser[0]["Eb"]
+
+    def run_fr_min(name):
+        ser = runs[name]["series"]
+        return min(s["flux_range"] for s in ser) - ser[0]["flux_range"]
+
+    deb50_orig = run_deb("b050_orig_ppc32")
+    deb50_mj = run_deb("b050_mj_only")
+    deb50_mjj = run_deb("b050_mj_jrel")
+    deb50_pert = run_deb("b050_pert_only")
+    deb50_all = run_deb("b050_all_ppc32")
+    red50_mj = (deb50_orig - deb50_mj) / deb50_orig
+    red50_mjj = (deb50_orig - deb50_mjj) / deb50_orig
+    red50_pert = (deb50_orig - deb50_pert) / deb50_orig
+    red50_all = (deb50_orig - deb50_all) / deb50_orig
+    if not (0.23 < red50_mj < 0.28 and 0.35 < red50_mjj < 0.40 and 0.43 < red50_pert < 0.49 and 0.70 < red50_all < 0.75):
+        fail(f"B0=0.50 ablation fractions out of range: mj={red50_mj}, mjj={red50_mjj}, pert={red50_pert}, all={red50_all}")
+
+    # Initial flux_range dip check (reduction, not universal elimination)
+    fr_b030_orig = run_fr_min("b030_orig")
+    fr_b030_16 = run_fr_min("b030_all_ppc16")
+    fr_b030_32 = run_fr_min("b030_all_ppc32")
+    fr_b030_64 = run_fr_min("b030_all_ppc64")
+    fr_b030_128 = run_fr_min("b030_all_ppc128")
+    fr_b050_orig = run_fr_min("b050_orig_ppc32")
+    fr_b050_all = run_fr_min("b050_all_ppc32")
+    if not (fr_b030_orig < -0.007 and -0.004 < fr_b030_64 < -0.002 and -0.004 < fr_b030_128 < -0.002):
+        fail(f"B0=0.30 flux dip check failed: orig={fr_b030_orig}, ppc64={fr_b030_64}, ppc128={fr_b030_128}")
+    if not (fr_b050_orig < -0.015 and -0.012 < fr_b050_all < -0.005):
+        fail(f"B0=0.50 flux dip check failed: orig={fr_b050_orig}, all={fr_b050_all}")
 
     # dt-halving Richardson ratio verifying O(dt) stagger at k=3
     e_dt1 = runs["b030_all_ppc16"]["series"][3]["Etot"] - runs["b030_all_ppc16"]["series"][0]["Etot"]
@@ -264,19 +301,44 @@ def main():
     if not (be1_pair / be0_pair > 4.0 and be0_unp / be0_pair > 2.5):
         fail(f"paired bulk jump check failed: {be0_pair}, {be1_pair}, {be0_unp}")
 
-    # Closure zone diagnostics: ppc=128 vs uniform noise floor
+    # Closure zone diagnostics: ppc=128 (t=0 and t=end) vs nominal beta=0.10 & lobe-T beta=0.247753 uniform floors
+    z128_0 = runs["b030_all_ppc128"]["series"][0]["zones"]
     z128 = runs["b030_all_ppc128"]["series"][-1]["zones"]
+    zly16_0 = runs["b030_ly16_all"]["series"][0]["zones"]
+    zly16 = runs["b030_ly16_all"]["series"][-1]["zones"]
     zu32 = runs["b030_unif_ppc32"]["series"][-1]["zones"]
     zu64 = runs["b030_unif_ppc64"]["series"][-1]["zones"]
-    rid_unif_32 = sum(z["R_id_rms"] for z in zu32) / 3.0
-    rid_unif_64 = sum(z["R_id_rms"] for z in zu64) / 3.0
-    qe_unif_32 = sum(z["sqrtQ_e"] for z in zu32) / 3.0
-    qe_unif_64 = sum(z["sqrtQ_e"] for z in zu64) / 3.0
-    qi_unif_64 = sum(z["sqrtQ_i"] for z in zu64) / 3.0
-    if not (1.3 < rid_unif_32 / rid_unif_64 < 1.55 and 1.3 < qe_unif_32 / qe_unif_64 < 1.55):
-        fail("uniform noise floor does not scale as 1/sqrt(ppc)")
-    if not (z128[0]["R_id_rms"] > z128[2]["R_id_rms"] > rid_unif_64 * 0.7):
-        fail("ppc=128 R_id sheet > lobe check failed")
+    zu128 = runs["unif_b010_ppc128"]["series"][-1]["zones"]
+    zul32 = runs["unif_b0248_ppc32"]["series"][-1]["zones"]
+    zul64 = runs["unif_b0248_ppc64"]["series"][-1]["zones"]
+    zul128 = runs["unif_b0248_ppc128"]["series"][-1]["zones"]
+
+    beta_lobe_unif = (beta + a_lobe) / n_lobe
+    if abs(beta_lobe_unif - 0.247753) > 1e-5:
+        fail(f"analytic beta_lobe_unif mismatch: {beta_lobe_unif}")
+
+    def zmean(zs, key):
+        return sum(z[key] for z in zs) / 3.0
+
+    rid_unif_32, rid_unif_64, rid_unif_128 = zmean(zu32, "R_id_rms"), zmean(zu64, "R_id_rms"), zmean(zu128, "R_id_rms")
+    rid_lobe_32, rid_lobe_64, rid_lobe_128 = zmean(zul32, "R_id_rms"), zmean(zul64, "R_id_rms"), zmean(zul128, "R_id_rms")
+    rel_unif_128, rel_lobe_128 = zmean(zu128, "R_el_rms"), zmean(zul128, "R_el_rms")
+    qn_unif_128, qn_lobe_128 = zmean(zu128, "qneut_rms"), zmean(zul128, "qneut_rms")
+    qe_unif_32, qe_unif_64, qe_unif_128 = zmean(zu32, "sqrtQ_e"), zmean(zu64, "sqrtQ_e"), zmean(zu128, "sqrtQ_e")
+    qe_lobe_128 = zmean(zul128, "sqrtQ_e")
+    qi_unif_64, qi_unif_128, qi_lobe_128 = zmean(zu64, "sqrtQ_i"), zmean(zu128, "sqrtQ_i"), zmean(zul128, "sqrtQ_i")
+    if not (1.3 < rid_unif_32 / rid_unif_64 < 1.55 and 1.3 < rid_unif_64 / rid_unif_128 < 1.55):
+        fail("uniform beta=0.10 R_id noise floor does not scale as 1/sqrt(ppc)")
+    if not (1.3 < rid_lobe_32 / rid_lobe_64 < 1.55 and 1.3 < rid_lobe_64 / rid_lobe_128 < 1.55):
+        fail("uniform beta=0.247753 R_id noise floor does not scale as 1/sqrt(ppc)")
+    if not (1.3 < qe_unif_32 / qe_unif_64 < 1.55 and 1.3 < qe_unif_64 / qe_unif_128 < 1.55):
+        fail("uniform sqrtQ_e noise floor does not scale as 1/sqrt(ppc)")
+    if not (0.018 < rid_unif_128 < 0.025 and 0.032 < rid_lobe_128 < 0.041):
+        fail(f"ppc=128 uniform R_id floor out of expected range: b010={rid_unif_128}, b0248={rid_lobe_128}")
+    if not (0.060 < z128_0[0]["R_id_rms"] < 0.072 and 0.055 < z128_0[1]["R_id_rms"] < 0.067 and 0.015 < z128_0[2]["R_id_rms"] < 0.025):
+        fail(f"ppc=128 R_id(t=0) unexpected: {[z['R_id_rms'] for z in z128_0]}")
+    if not (z128[0]["R_id_rms"] > z128[2]["R_id_rms"] > rid_lobe_128):
+        fail("ppc=128 R_id sheet > lobe > lobe-T noise floor check failed")
 
     # Emit deterministic summary
     print("PC-5935 VERIFICATION SUMMARY")
@@ -291,16 +353,29 @@ def main():
     print(f"compat_c0: t0_diff={compat_t0_diff:.3e} end_Eb_diff={compat_eb_diff:.3e} end_Etot_diff={compat_et_diff:.3e}")
     print(f"fix_mj_gap0: B0_030 {gap_b030_orig:+.4f}->{gap_b030_mj:+.4f} | B0_050 {gap_b050_orig:+.4f}->{gap_b050_all:+.4f}")
     print(f"fix_jrel_jz_proj0: B0_030 {jz_b030_orig:.4f}->{jz_b030_mj:.4f} | B0_050 {jz_b050_orig:.4f}->{runs['b050_all_ppc32']['series'][0]['jz_proj']:.4f}")
+    print(f"b050_dEb_ablation: orig={deb50_orig:.4e} mj_only={deb50_mj:.4e} (-{100*red50_mj:.1f}%) mj_jrel={deb50_mjj:.4e} (-{100*red50_mjj:.1f}%) pert_only={deb50_pert:.4e} (-{100*red50_pert:.1f}%) all={deb50_all:.4e} (-{100*red50_all:.1f}%)")
+    print(f"flux_dip_reduction: B0_030 orig={fr_b030_orig:+.5f} ppc16={fr_b030_16:+.5f} ppc32={fr_b030_32:+.5f} ppc64={fr_b030_64:+.5f} ppc128={fr_b030_128:+.5f} | B0_050 orig={fr_b050_orig:+.5f} all={fr_b050_all:+.5f}")
     print(f"dt_richardson_k3: dt1={e_dt1:+.4e} dt2={e_dt2:+.4e} dt4={e_dt4:+.4e} ratio={rich:.3f}")
-    print(f"sheet_sep_beta_e_lobe: Ly5={be_ly5:.4f} Ly10={be_ly10:.4f} Ly16={be_ly16:.4f}")
+    print(f"sheet_sep_beta_e_lobe: Ly5={be_ly5:.4f} Ly10={be_ly10:.4f} Ly16={be_ly16:.4f} Ly5_unif_beta_T={beta_lobe_unif:.6f}")
     print(f"lx20_flux_dip: orig={fr_lx20_orig:+.5f} all_fixes={fr_lx20_all:+.5f}")
     print(f"paired_bulk_e_jump: paired {be0_pair:.3e}->{be1_pair:.3e} unpaired_t0={be0_unp:.3e}")
+    rid128_0s = ", ".join(f"{z['R_id_rms']:.3f}" for z in z128_0)
     rid128_s = ", ".join(f"{z['R_id_rms']:.3f}" for z in z128)
+    rid128_ds = ", ".join(f"{z1['R_id_rms'] - z0['R_id_rms']:+.3f}" for z0, z1 in zip(z128_0, z128))
+    rel128_0s = ", ".join(f"{z['R_el_rms']:.3f}" for z in z128_0)
+    rel128_s = ", ".join(f"{z['R_el_rms']:.3f}" for z in z128)
+    qe128_0s = ", ".join(f"{z['sqrtQ_e']:.3f}" for z in z128_0)
     qe128_s = ", ".join(f"{z['sqrtQ_e']:.3f}" for z in z128)
+    qi128_0s = ", ".join(f"{z['sqrtQ_i']:.3f}" for z in z128_0)
     qi128_s = ", ".join(f"{z['sqrtQ_i']:.3f}" for z in z128)
     qn128_s = ", ".join(f"{z['qneut_rms']:.3f}" for z in z128)
-    print(f"closure_ppc128_end: R_id=[{rid128_s}] sqrtQ_e=[{qe128_s}] sqrtQ_i=[{qi128_s}] qneut=[{qn128_s}]")
-    print(f"unif_noise_floor: R_id(32->64)={rid_unif_32:.3f}->{rid_unif_64:.3f} sqrtQ_e(32->64)={qe_unif_32:.3f}->{qe_unif_64:.3f} sqrtQ_i(64)={qi_unif_64:.3f}")
+    ridly16_0s = ", ".join(f"{z['R_id_rms']:.3f}" for z in zly16_0)
+    ridly16_s = ", ".join(f"{z['R_id_rms']:.3f}" for z in zly16)
+    print(f"closure_ppc128_t0: R_id=[{rid128_0s}] R_el=[{rel128_0s}] sqrtQ_e=[{qe128_0s}] sqrtQ_i=[{qi128_0s}]")
+    print(f"closure_ppc128_end: R_id=[{rid128_s}] (delta=[{rid128_ds}]) R_el=[{rel128_s}] sqrtQ_e=[{qe128_s}] sqrtQ_i=[{qi128_s}] qneut=[{qn128_s}]")
+    print(f"closure_ly16_R_id: t0=[{ridly16_0s}] end=[{ridly16_s}]")
+    print(f"unif_noise_b010: R_id(32->64->128)={rid_unif_32:.3f}->{rid_unif_64:.3f}->{rid_unif_128:.3f} R_el(128)={rel_unif_128:.3f} qneut(128)={qn_unif_128:.3f} sqrtQ_e(32->64->128)={qe_unif_32:.3f}->{qe_unif_64:.3f}->{qe_unif_128:.3f} sqrtQ_i(64->128)={qi_unif_64:.3f}->{qi_unif_128:.3f}")
+    print(f"unif_noise_b0248: R_id(32->64->128)={rid_lobe_32:.3f}->{rid_lobe_64:.3f}->{rid_lobe_128:.3f} R_el(128)={rel_lobe_128:.3f} qneut(128)={qn_lobe_128:.3f} sqrtQ_e(128)={qe_lobe_128:.3f} sqrtQ_i(128)={qi_lobe_128:.3f}")
     verdict = {
         "problem": "PC-005935",
         "verdict": "PASS",
