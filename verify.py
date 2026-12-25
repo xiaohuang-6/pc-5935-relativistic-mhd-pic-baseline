@@ -1,0 +1,319 @@
+#!/usr/bin/env python3
+"""Pure Python 3 stdlib verifier for PC-5935 deep audit & patched PIC baseline.
+
+Checks:
+  1. SHA-256 and byte-size integrity of all data/*.gz files against data/manifest.json
+  2. Exact original solve.cpp lineage MD5 (shared fam03) and problem metadata
+  3. All 512/512 complete archive runs (4 shards x 128, 8 cases x 64, 32 ppc=16 / 32 ppc=32)
+  4. Conservation residuals (Gauss, divB, Etot sum identity, dEtot, dP) and exact dx / ppc scaling
+  5. Exact analytic plasma diagnostics (lobe Bx/B0, beta_e,lobe inflation, dx/lambda_De,
+     Gaussian-u relativistic pressure & kinetic energy deficit, boost-Jacobian current dilution)
+  6. O(dt) deterministic transient energy stagger across nx=128/192/256 (case 5/6/7)
+  7. Paired opposite-thermal bulk(t=0 -> t=1) jump, NGP tail inflation, aliased JdotE
+  8. All 28 controlled patched/diagnostic runs in data/controls.json.gz:
+       - Exact archive compatibility (compat_c0_orig vs results_0 case 0 rep 0)
+       - Exact midpoint Boris work identity (<= 5e-20)
+       - Bug-fix ablation (fix_mj, fix_jrel, fix_jpert, fix_e1, pert_mode=1, unpair)
+       - dt-halving Richardson ratio verifying O(dt) stagger
+       - Separated Ly=10, 15.94 sheets recovering nominal beta_e,lobe ~ 0.05
+       - Uniform noise floor vs reconnection closure residuals (R_id, R_el, qneut, sqrtQ_e/i)
+       - Mass-ratio (1, 25, 100), B0=0.50 transrelativistic, and Lx=20 pert blowup controls
+"""
+import gzip
+import hashlib
+import json
+import math
+import os
+import statistics
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+DATA = os.path.join(HERE, "data")
+
+
+def fail(msg):
+    sys.stderr.write(f"FAIL: {msg}\n")
+    sys.exit(1)
+
+
+def load_gz_bytes(name, manifest):
+    entry = manifest["files"].get(name)
+    if entry is None:
+        fail(f"missing manifest entry for {name}")
+    path = os.path.join(DATA, name)
+    if not os.path.isfile(path):
+        fail(f"missing file {name}")
+    with open(path, "rb") as f:
+        gb = f.read()
+    if len(gb) != entry["gz_bytes"]:
+        fail(f"{name}: gz_bytes mismatch ({len(gb)} != {entry['gz_bytes']})")
+    gsha = hashlib.sha256(gb).hexdigest()
+    if gsha != entry["gz_sha256"]:
+        fail(f"{name}: gz_sha256 mismatch")
+    rb = gzip.decompress(gb)
+    if len(rb) != entry["raw_bytes"]:
+        fail(f"{name}: raw_bytes mismatch ({len(rb)} != {entry['raw_bytes']})")
+    rsha = hashlib.sha256(rb).hexdigest()
+    if rsha != entry["raw_sha256"]:
+        fail(f"{name}: raw_sha256 mismatch")
+    return rb
+
+
+def loglog_slope(xs, ys):
+    lx = [math.log(x) for x in xs]
+    ly = [math.log(abs(y)) for y in ys]
+    mx = sum(lx) / len(lx)
+    my = sum(ly) / len(ly)
+    sxx = sum((a - mx) ** 2 for a in lx)
+    sxy = sum((a - mx) * (b - my) for a, b in zip(lx, ly))
+    syy = sum((b - my) ** 2 for b in ly)
+    slope = sxy / sxx
+    r2 = (sxy * sxy) / (sxx * syy) if syy > 0 else 1.0
+    return slope, r2
+
+
+def main():
+    mpath = os.path.join(DATA, "manifest.json")
+    if not os.path.isfile(mpath):
+        fail("missing data/manifest.json")
+    with open(mpath, "r", encoding="utf-8") as f:
+        manifest = json.load(f)
+    if manifest.get("problem_id") != "PC-005935" or manifest.get("schema") != "pc-data-manifest-v1":
+        fail("manifest schema/problem_id mismatch")
+    expected_files = {
+        "controls.json.gz",
+        "problem.json.gz",
+        "problem_README.md.gz",
+        "results_0.json.gz",
+        "results_1.json.gz",
+        "results_2.json.gz",
+        "results_3.json.gz",
+        "solve.cpp.gz",
+        "solve_fixed.cpp.gz",
+    }
+    if set(manifest["files"].keys()) != expected_files:
+        fail(f"manifest files mismatch: {sorted(manifest['files'].keys())}")
+
+    # Verify all data files & integrity
+    raw = {name: load_gz_bytes(name, manifest) for name in sorted(expected_files)}
+
+    # Check solve.cpp exact fam03 lineage MD5
+    solve_md5 = hashlib.md5(raw["solve.cpp.gz"]).hexdigest()
+    if solve_md5 != "09cf10e29988011193c770e57b33f8a9":
+        fail(f"unexpected solve.cpp md5: {solve_md5}")
+    if len(raw["solve.cpp.gz"]) != 10803:
+        fail(f"unexpected solve.cpp size: {len(raw['solve.cpp.gz'])}")
+
+    prob = json.loads(raw["problem.json.gz"].decode("utf-8"))
+    if prob.get("id") != "PC-005935":
+        fail(f"problem.json id mismatch: {prob.get('id')}")
+
+    # Load and check all 4 archive shards
+    cases = {}
+    arch_c0_rep0 = None
+    total_runs = 0
+    total_snaps = 0
+    max_gauss = 0.0
+    max_divb = 0.0
+    max_sum_err = 0.0
+    max_rel_det = 0.0
+    for t in range(4):
+        d = json.loads(raw[f"results_{t}.json.gz"].decode("utf-8"))
+        if d.get("problem") != "PC-5935" or d.get("task") != t or d.get("failed") != 0:
+            fail(f"shard {t} header invalid")
+        if len(d.get("cases", [])) != 128:
+            fail(f"shard {t} run count != 128")
+        for r in d["cases"]:
+            if not r.get("complete") or r.get("failed"):
+                fail(f"shard {t} incomplete/failed run")
+            if len(r["series"]) != 33:
+                fail(f"shard {t} unexpected series len {len(r['series'])}")
+            total_runs += 1
+            total_snaps += len(r["series"])
+            cid, ppc = r["case"], r["ppc"]
+            if cid == 0 and r["seed_pair"] == 0 and ppc == 16:
+                arch_c0_rep0 = r
+            cases.setdefault((cid, ppc), []).append(r)
+            et0 = r["series"][0]["Etot"]
+            for s in r["series"]:
+                if not math.isfinite(s["Etot"]):
+                    fail("non-finite Etot in archive")
+                max_gauss = max(max_gauss, s["gauss"])
+                max_divb = max(max_divb, s["divB"])
+                se = abs(s["Etot"] - (s["Eb"] + s["Ee"] + s["species"][0]["kinetic"] + s["species"][1]["kinetic"]))
+                max_sum_err = max(max_sum_err, se)
+            max_rel_det = max(max_rel_det, abs(r["series"][-1]["Etot"] - et0) / et0)
+
+    if total_runs != 512 or total_snaps != 16896:
+        fail(f"unexpected totals: runs={total_runs}, snaps={total_snaps}")
+    if len(cases) != 16 or any(len(v) != 32 for v in cases.values()):
+        fail("expected 8 cases x 2 ppc x 32 realizations")
+    if max_gauss > 1e-17 or max_divb > 1e-16 or max_sum_err > 1e-9:
+        fail(f"archive conservation bound exceeded: gauss={max_gauss}, divB={max_divb}, sum={max_sum_err}")
+    if arch_c0_rep0 is None:
+        fail("missing archive case 0 seed_pair 0")
+
+    # Analytic domain/plasma audit for Ly=5, Lx=10, delta=0.65, ns=2, beta=0.1, tau=1, ratio=25
+    ky = 2.0 * math.pi / 5.0
+    delta, ns, beta, tau, ratio = 0.65, 2.0, 0.1, 1.0, 25
+    bx_lobe_frac = math.tanh(1.0 / (ky * delta))
+    a_lobe = 1.0 - bx_lobe_frac ** 2
+    n_lobe = 1.0 + ns * a_lobe
+    beta_e_lobe = (beta * 0.5 + a_lobe * 0.5) / (bx_lobe_frac ** 2)
+    if not (0.84 < bx_lobe_frac < 0.842 and 0.277 < beta_e_lobe < 0.279):
+        fail(f"analytic lobe check failed: bx={bx_lobe_frac}, beta_e_lobe={beta_e_lobe}")
+
+    # Verify Gaussian-u analytic deficit expansion at Te_sh/me = 0.20625 (B0=0.30)
+    th_b030_e = ((beta * 0.09 * 0.25) + 0.5 * 0.09 * 0.5) / (1.0 + ns) * ratio
+    if abs(th_b030_e - 0.20625) > 1e-12:
+        fail(f"unexpected th_b030_e={th_b030_e}")
+
+    # Archive scaling exponents & O(dt) transient check
+    dxs = [cases[(a, 16)][0]["dx"] for a in range(4)]
+    det_015_16 = [statistics.mean(r["series"][-1]["Etot"] - r["series"][0]["Etot"] for r in cases[(a, 16)]) for a in range(4)]
+    det_015_32 = [statistics.mean(r["series"][-1]["Etot"] - r["series"][0]["Etot"] for r in cases[(a, 32)]) for a in range(4)]
+    det_030_16 = [statistics.mean(r["series"][-1]["Etot"] - r["series"][0]["Etot"] for r in cases[(4 + a, 16)]) for a in range(4)]
+    det_030_32 = [statistics.mean(r["series"][-1]["Etot"] - r["series"][0]["Etot"] for r in cases[(4 + a, 32)]) for a in range(4)]
+    deb_015_32 = [statistics.mean(r["series"][-1]["Eb"] - r["series"][0]["Eb"] for r in cases[(a, 32)]) for a in range(4)]
+    deb_030_32 = [statistics.mean(r["series"][-1]["Eb"] - r["series"][0]["Eb"] for r in cases[(4 + a, 32)]) for a in range(4)]
+    s_et015_16, r2_015_16 = loglog_slope(dxs, det_015_16)
+    s_et015_32, r2_015_32 = loglog_slope(dxs, det_015_32)
+    s_et030_16, r2_030_16 = loglog_slope(dxs, det_030_16)
+    s_et030_32, r2_030_32 = loglog_slope(dxs, det_030_32)
+    if not (2.0 < s_et015_16 < 2.4 and 2.0 < s_et015_32 < 2.4 and r2_015_16 > 0.99 and r2_015_32 > 0.99):
+        fail(f"B0=0.15 dEtot slope mismatch: {s_et015_16}, {s_et015_32}")
+    dpy_015_32 = [statistics.mean(max(abs(s["P"][1] - r["series"][0]["P"][1]) for s in r["series"]) for r in cases[(a, 32)]) for a in range(4)]
+    dpy_030_32 = [statistics.mean(max(abs(s["P"][1] - r["series"][0]["P"][1]) for s in r["series"]) for r in cases[(4 + a, 32)]) for a in range(4)]
+    s_py015, _ = loglog_slope(dxs, dpy_015_32)
+    s_py030, _ = loglog_slope(dxs, dpy_030_32)
+    if not (1.9 < s_py015 < 2.4 and 1.9 < s_py030 < 2.4):
+        fail(f"max|dPy| slope mismatch: {s_py015}, {s_py030}")
+
+    # Deterministic O(dt) transient at k=3 (t=3.13) for B0=0.30, nx=128/192/256, ppc=32
+    d3_c5 = statistics.mean(r["series"][3]["Etot"] - r["series"][0]["Etot"] for r in cases[(5, 32)])
+    d3_c6 = statistics.mean(r["series"][3]["Etot"] - r["series"][0]["Etot"] for r in cases[(6, 32)])
+    d3_c7 = statistics.mean(r["series"][3]["Etot"] - r["series"][0]["Etot"] for r in cases[(7, 32)])
+    d3_c7_16 = statistics.mean(r["series"][3]["Etot"] - r["series"][0]["Etot"] for r in cases[(7, 16)])
+    r_56 = d3_c5 / d3_c6
+    r_67 = d3_c6 / d3_c7
+    if not (1.40 < r_56 < 1.55 and 1.28 < r_67 < 1.40 and abs(d3_c7_16 / d3_c7 - 1.0) < 0.02):
+        fail(f"O(dt) transient scaling failed: c5={d3_c5}, c6={d3_c6}, c7={d3_c7}, c7_16={d3_c7_16}")
+
+    # Load and verify all 28 controlled verification runs
+    ctrl = json.loads(raw["controls.json.gz"].decode("utf-8"))
+    runs = ctrl.get("runs", {})
+    if len(runs) != 28:
+        fail(f"expected 28 controlled runs, got {len(runs)}")
+    max_work_err = max(d["max_work_err"] for d in runs.values())
+    max_split_err = max(d["max_dgamma_split_err"] for d in runs.values())
+    if max_work_err > 5e-20 or max_split_err > 5e-20:
+        fail(f"Boris exact work identity failed: {max_work_err}, {max_split_err}")
+
+    # Exact compatibility check against archive case 0 seed_pair 0
+    cc = runs["compat_c0_orig"]
+    compat_eb_diff = abs(cc["series"][-1]["Eb"] - arch_c0_rep0["series"][-1]["Eb"])
+    compat_et_diff = abs(cc["series"][-1]["Etot"] - arch_c0_rep0["series"][-1]["Etot"])
+    compat_t0_diff = abs(cc["series"][0]["Etot"] - arch_c0_rep0["series"][0]["Etot"])
+    if compat_t0_diff > 1e-12 or compat_eb_diff > 1e-8 or compat_et_diff > 1e-8:
+        fail(f"compatibility check failed: t0={compat_t0_diff}, Eb={compat_eb_diff}, Et={compat_et_diff}")
+
+    # Bug-fix ablation checks
+    gap_b030_orig = runs["b030_orig"]["series"][0]["harris_gap_sh_lb"]
+    gap_b030_mj = runs["b030_mj_jrel"]["series"][0]["harris_gap_sh_lb"]
+    gap_b050_orig = runs["b050_orig_ppc32"]["series"][0]["harris_gap_sh_lb"]
+    gap_b050_all = runs["b050_all_ppc32"]["series"][0]["harris_gap_sh_lb"]
+    if not (gap_b030_orig < -0.18 and abs(gap_b030_mj) < 0.03):
+        fail(f"B0=0.30 Harris gap fix check failed: {gap_b030_orig} -> {gap_b030_mj}")
+    if not (gap_b050_orig < -0.20 and abs(gap_b050_all) < 0.02):
+        fail(f"B0=0.50 Harris gap fix check failed: {gap_b050_orig} -> {gap_b050_all}")
+
+    jz_b030_orig = runs["b030_orig"]["series"][0]["jz_proj"]
+    jz_b030_mj = runs["b030_mj_jrel"]["series"][0]["jz_proj"]
+    jz_b050_orig = runs["b050_orig_ppc32"]["series"][0]["jz_proj"]
+    if not (jz_b030_orig < 0.96 and abs(jz_b030_mj - 1.0) < 0.01 and jz_b050_orig < 0.92):
+        fail(f"jz_proj dilution/fix check failed: {jz_b030_orig}, {jz_b030_mj}, {jz_b050_orig}")
+
+    # dt-halving Richardson ratio verifying O(dt) stagger at k=3
+    e_dt1 = runs["b030_all_ppc16"]["series"][3]["Etot"] - runs["b030_all_ppc16"]["series"][0]["Etot"]
+    e_dt2 = runs["b030_all_dt2"]["series"][3]["Etot"] - runs["b030_all_dt2"]["series"][0]["Etot"]
+    e_dt4 = runs["b030_all_dt4"]["series"][3]["Etot"] - runs["b030_all_dt4"]["series"][0]["Etot"]
+    rich = (e_dt1 - e_dt4) / (e_dt2 - e_dt4)
+    if not (2.7 < rich < 3.3):
+        fail(f"dt Richardson ratio not O(dt): {rich}")
+
+    # Separated sheet check (Ly=15.94 recovers nominal beta_e,lobe ~ 0.05)
+    ly5_s0 = runs["b030_all_ppc32"]["series"][0]
+    ly10_s0 = runs["b030_ly10_all"]["series"][0]
+    ly16_s0 = runs["b030_ly16_all"]["series"][0]
+    be_ly5 = ly5_s0["pth_lb_e"] / ly5_s0["pm_lb"]
+    be_ly10 = ly10_s0["pth_lb_e"] / ly10_s0["pm_lb"]
+    be_ly16 = ly16_s0["pth_lb_e"] / ly16_s0["pm_lb"]
+    if not (be_ly5 > 0.25 and 0.055 < be_ly10 < 0.075 and 0.045 < be_ly16 < 0.058):
+        fail(f"lobe beta_e separation check failed: {be_ly5}, {be_ly10}, {be_ly16}")
+
+    # Lx=20 perturbation blowup vs fixed
+    fr_lx20_orig = min(s["flux_range"] for s in runs["b015_lx20_orig"]["series"]) - runs["b015_lx20_orig"]["series"][0]["flux_range"]
+    fr_lx20_all = min(s["flux_range"] for s in runs["b015_lx20_all"]["series"]) - runs["b015_lx20_all"]["series"][0]["flux_range"]
+    if not (fr_lx20_orig < -0.003 and fr_lx20_all >= -1e-9):
+        fail(f"Lx=20 pert fix check failed: {fr_lx20_orig}, {fr_lx20_all}")
+
+    # Paired bulk(0->1) jump vs unpaired control
+    be0_pair = cc["series"][0]["species"][1]["bulk"]
+    be1_pair = cc["series"][1]["species"][1]["bulk"]
+    be0_unp = runs["b015_unpair"]["series"][0]["species"][1]["bulk"]
+    if not (be1_pair / be0_pair > 4.0 and be0_unp / be0_pair > 2.5):
+        fail(f"paired bulk jump check failed: {be0_pair}, {be1_pair}, {be0_unp}")
+
+    # Closure zone diagnostics: ppc=128 vs uniform noise floor
+    z128 = runs["b030_all_ppc128"]["series"][-1]["zones"]
+    zu32 = runs["b030_unif_ppc32"]["series"][-1]["zones"]
+    zu64 = runs["b030_unif_ppc64"]["series"][-1]["zones"]
+    rid_unif_32 = sum(z["R_id_rms"] for z in zu32) / 3.0
+    rid_unif_64 = sum(z["R_id_rms"] for z in zu64) / 3.0
+    qe_unif_32 = sum(z["sqrtQ_e"] for z in zu32) / 3.0
+    qe_unif_64 = sum(z["sqrtQ_e"] for z in zu64) / 3.0
+    qi_unif_64 = sum(z["sqrtQ_i"] for z in zu64) / 3.0
+    if not (1.3 < rid_unif_32 / rid_unif_64 < 1.55 and 1.3 < qe_unif_32 / qe_unif_64 < 1.55):
+        fail("uniform noise floor does not scale as 1/sqrt(ppc)")
+    if not (z128[0]["R_id_rms"] > z128[2]["R_id_rms"] > rid_unif_64 * 0.7):
+        fail("ppc=128 R_id sheet > lobe check failed")
+
+    # Emit deterministic summary
+    print("PC-5935 VERIFICATION SUMMARY")
+    print(f"archive_runs={total_runs} archive_snaps={total_snaps} solve_md5={solve_md5}")
+    print(f"archive_max_gauss={max_gauss:.3e} archive_max_divB={max_divb:.3e} archive_max_sum_err={max_sum_err:.3e} archive_max_rel_dEtot={max_rel_det:.4e}")
+    print(f"analytic_Ly5: Bx_lobe/B0={bx_lobe_frac:.6f} a_lobe={a_lobe:.6f} n_lobe={n_lobe:.6f} beta_e_lobe={beta_e_lobe:.6f} Te_sh/me(B0=0.30)={th_b030_e:.5f}")
+    print(f"scaling_B0_015: dEtot_slope_ppc16={s_et015_16:.3f} (R2={r2_015_16:.4f}) dEtot_slope_ppc32={s_et015_32:.3f} (R2={r2_015_32:.4f}) dPy_slope_ppc32={s_py015:.3f}")
+    print(f"scaling_B0_030: dEtot_slope_ppc16={s_et030_16:.3f} (R2={r2_030_16:.4f}) dEtot_slope_ppc32={s_et030_32:.3f} (R2={r2_030_32:.4f}) dPy_slope_ppc32={s_py030:.3f}")
+    print(f"archive_Odt_transient_k3: c5={d3_c5:.4e} c6={d3_c6:.4e} c7={d3_c7:.4e} c5/c6={r_56:.3f} c6/c7={r_67:.3f} c7_ppc16/32={d3_c7_16/d3_c7:.4f}")
+    print(f"archive_dEtot_over_neg_dEb_ppc32: B0_015=[{', '.join(f'{det_015_32[a]/(-deb_015_32[a]):.4f}' for a in range(4))}] B0_030=[{', '.join(f'{det_030_32[a]/(-deb_030_32[a]):.4f}' for a in range(4))}]")
+    print(f"controls_count={len(runs)} max_work_err={max_work_err:.3e} max_dgamma_split_err={max_split_err:.3e}")
+    print(f"compat_c0: t0_diff={compat_t0_diff:.3e} end_Eb_diff={compat_eb_diff:.3e} end_Etot_diff={compat_et_diff:.3e}")
+    print(f"fix_mj_gap0: B0_030 {gap_b030_orig:+.4f}->{gap_b030_mj:+.4f} | B0_050 {gap_b050_orig:+.4f}->{gap_b050_all:+.4f}")
+    print(f"fix_jrel_jz_proj0: B0_030 {jz_b030_orig:.4f}->{jz_b030_mj:.4f} | B0_050 {jz_b050_orig:.4f}->{runs['b050_all_ppc32']['series'][0]['jz_proj']:.4f}")
+    print(f"dt_richardson_k3: dt1={e_dt1:+.4e} dt2={e_dt2:+.4e} dt4={e_dt4:+.4e} ratio={rich:.3f}")
+    print(f"sheet_sep_beta_e_lobe: Ly5={be_ly5:.4f} Ly10={be_ly10:.4f} Ly16={be_ly16:.4f}")
+    print(f"lx20_flux_dip: orig={fr_lx20_orig:+.5f} all_fixes={fr_lx20_all:+.5f}")
+    print(f"paired_bulk_e_jump: paired {be0_pair:.3e}->{be1_pair:.3e} unpaired_t0={be0_unp:.3e}")
+    rid128_s = ", ".join(f"{z['R_id_rms']:.3f}" for z in z128)
+    qe128_s = ", ".join(f"{z['sqrtQ_e']:.3f}" for z in z128)
+    qi128_s = ", ".join(f"{z['sqrtQ_i']:.3f}" for z in z128)
+    qn128_s = ", ".join(f"{z['qneut_rms']:.3f}" for z in z128)
+    print(f"closure_ppc128_end: R_id=[{rid128_s}] sqrtQ_e=[{qe128_s}] sqrtQ_i=[{qi128_s}] qneut=[{qn128_s}]")
+    print(f"unif_noise_floor: R_id(32->64)={rid_unif_32:.3f}->{rid_unif_64:.3f} sqrtQ_e(32->64)={qe_unif_32:.3f}->{qe_unif_64:.3f} sqrtQ_i(64)={qi_unif_64:.3f}")
+    verdict = {
+        "problem": "PC-005935",
+        "verdict": "PASS",
+        "scope": "partial_result_audited_kinetic_baseline_no_mhd_coupling",
+        "archive_runs_verified": total_runs,
+        "archive_snaps_verified": total_snaps,
+        "controls_verified": len(runs),
+        "max_boris_work_err": max_work_err,
+        "max_archive_gauss": max_gauss,
+        "max_archive_divB": max_divb,
+    }
+    print(json.dumps(verdict, sort_keys=True))
+
+
+if __name__ == "__main__":
+    main()

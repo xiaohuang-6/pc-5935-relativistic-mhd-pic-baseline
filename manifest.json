@@ -1,0 +1,69 @@
+{
+  "files": {
+    "README.md": {
+      "bytes": 4040,
+      "sha256": "ceb6dd3fb3db3343f26062983a2076bd65d70dcb85e152b205c3b93a4f6e0148"
+    },
+    "check_output.txt": {
+      "bytes": 1851,
+      "sha256": "572be2cc9fcadd9ef2d99ef28d62fb6c45b793dcc4d08bb4edbe766125618bab"
+    },
+    "data/controls.json.gz": {
+      "bytes": 647607,
+      "sha256": "f99c48b373f920f393813d4a8b8460c6ab22dfedb57969b170f1264fc5d19ef9"
+    },
+    "data/manifest.json": {
+      "bytes": 2516,
+      "sha256": "b6b6bbe6084081475cda3558460230e9de91baae44e14f71bcb5508415f33ab4"
+    },
+    "data/problem.json.gz": {
+      "bytes": 1189,
+      "sha256": "79f825c1cf9a42bb61e49c42fee023251f50d9f6d3eb6ee42e20b77dc6b4423a"
+    },
+    "data/problem_README.md.gz": {
+      "bytes": 1066,
+      "sha256": "a1ea09d07f100528a0f090ca4e65622e68bedbaeaf73dae918c1c16bec8e9bbb"
+    },
+    "data/results_0.json.gz": {
+      "bytes": 2194354,
+      "sha256": "85841a83036fe0acde18fe9fed6da06809b07f5a36b175400c40e0d47e0325df"
+    },
+    "data/results_1.json.gz": {
+      "bytes": 2398990,
+      "sha256": "918e97dafeca532b4396922546d827d54b2b4a7a3b28a4d5af8636e7afd19b61"
+    },
+    "data/results_2.json.gz": {
+      "bytes": 2163391,
+      "sha256": "9fd764f26b969c0b5352e2975e7752a51cd9e1a7404cc1890ccd99bde6d1a70b"
+    },
+    "data/results_3.json.gz": {
+      "bytes": 2377406,
+      "sha256": "256296dfc80d3dae09a4536884b487dc0cb5b3d624f417add109e2fd406044d1"
+    },
+    "data/solve.cpp.gz": {
+      "bytes": 4604,
+      "sha256": "ef7a2512c6fe99dccee63bd32f7187d7dbd6409e2979b7ec973966a49618f2c0"
+    },
+    "data/solve_fixed.cpp.gz": {
+      "bytes": 11568,
+      "sha256": "184bff1fb3e8c5e2820ebbc52e9b3bf7004a6a7f39c760afbc2c27710ccb01b4"
+    },
+    "log.md": {
+      "bytes": 2786,
+      "sha256": "6aa23b666e7ee2307b9f3d7e2622e2ab247ffe6ef6961cfe80eed23547327b14"
+    },
+    "proof.md": {
+      "bytes": 24014,
+      "sha256": "18db1634e665dc487dd258ec4d580039fb19d4e493ff573e46fb041d6402663c"
+    },
+    "verify.py": {
+      "bytes": 17593,
+      "sha256": "2c9ff0f926a51997f1c92165e09bcbdb30ff60f584b25a677d6d033b60fd5b58"
+    },
+    "verify.sh": {
+      "bytes": 83,
+      "sha256": "57c2412af52103ea7ad6845bbc1d47012f76e9eb0743db43d94e420919deecc0"
+    }
+  },
+  "problem_id": "PC-005935"
+}
